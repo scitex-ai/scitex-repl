@@ -11,7 +11,8 @@ on:
 
 jobs:
   test:
-    name: pytest-matrix-on-ubuntu-py${{ matrix.python-version }}
+    # Keep the check names expected by protected branches.
+    name: pytest-matrix / pytest-matrix-on-ubuntu-py${{ matrix.python-version }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

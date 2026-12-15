@@ -9,6 +9,7 @@ interactive session starts. Clipboard access stays optional on headless hosts.
 from __future__ import annotations
 
 import sys
+from typing import Any, TextIO
 
 import scitex_logging as slogging
 
@@ -31,28 +32,41 @@ def embed() -> None:
     import pyperclip
     from IPython.terminal.embed import InteractiveShellEmbed
 
-    try:
-        clipboard_content = pyperclip.paste()
-    except pyperclip.PyperclipException as exc:  # pragma: no cover - env dep
-        clipboard_content = ""
-        log.error(f"Could not access the clipboard: {exc}")
+    clipboard_content = _read_clipboard(pyperclip)
+    execute_clipboard = _ask_to_execute(sys.stdin, sys.stdout)
 
-    # NOTE (PS-220): this stays on stdout via sys.stdout.write, NOT log.info.
-    # It is an interactive prompt consumed by the input() below — log.info is
-    # level-gated (silent at the default WARN level), which would leave the
-    # user staring at a blocked stdin with no visible question. The auditor
-    # recognizes sys.stdout.write as an explicit caller-owned stream.
-    sys.stdout.write("Clipboard content loaded. Do you want to execute it? [y/n]\n")
-    sys.stdout.flush()
-    execute_clipboard = input().strip().lower() == "y"
-
-    namespace = {}
+    namespace: dict = {}
     ipython_shell = InteractiveShellEmbed(user_ns=namespace)
-    if clipboard_content and execute_clipboard:
-        ipython_shell.run_cell(clipboard_content)
+    _run_confirmed_clipboard(ipython_shell, clipboard_content, execute_clipboard)
     # IPython.embed() returns None. Execute the confirmed cell before entering
     # the real shell, and retain its namespace throughout the interactive call.
     ipython_shell(
         header="IPython is now running. Clipboard content was executed if confirmed.",
         local_ns=namespace,
     )
+
+
+def _read_clipboard(clipboard: Any) -> str:
+    """Return the clipboard text, or ``""`` when the clipboard is unreachable."""
+    try:
+        return clipboard.paste()
+    except clipboard.PyperclipException as exc:
+        log.error(f"Could not access the clipboard: {exc}")
+        return ""
+
+
+def _ask_to_execute(stdin: TextIO, stdout: TextIO) -> bool:
+    """Ask once whether to execute the clipboard; ``True`` only for ``y``."""
+    # NOTE (PS-220): this stays on the caller's stdout stream, NOT log.info.
+    # It is an interactive prompt consumed by the read below — log.info is
+    # level-gated (silent at the default WARN level), which would leave the
+    # user staring at a blocked stdin with no visible question.
+    stdout.write("Clipboard content loaded. Do you want to execute it? [y/n]\n")
+    stdout.flush()
+    return stdin.readline().strip().lower() == "y"
+
+
+def _run_confirmed_clipboard(shell: Any, clipboard_content: str, confirmed: bool) -> None:
+    """Run ``clipboard_content`` in ``shell`` only when it is non-empty and confirmed."""
+    if clipboard_content and confirmed:
+        shell.run_cell(clipboard_content)

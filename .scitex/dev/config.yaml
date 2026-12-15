@@ -6,6 +6,7 @@ audit:
   root-whitelist:
     files:
       - codecov.yml   # Codecov project status config (CI badge target).
+      - MANIFEST.in   # setuptools sdist inputs; .github/ci/validate-dist.py requires the tests/examples/CHANGELOG it adds.
 
   # PS-231 (workflow-duplication) -- the rule's own BLOCKER 1 case, read out
   # of the protection API on 2026-09-22 rather than assumed. Converting

@@ -52,6 +52,10 @@ Documentation = "https://scitex-repl.readthedocs.io"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+# Built Sphinx HTML; scitex-cloud serves package docs from the wheel (PS-121).
+scitex_repl = ["_sphinx_html/**/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = ["--disable-warnings"]

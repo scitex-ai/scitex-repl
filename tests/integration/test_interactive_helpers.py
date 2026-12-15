@@ -1,110 +1,137 @@
-"""Exercise real IPython namespace behavior without opening a terminal/clipboard."""
+"""Exercise the embed/less helpers against real IPython, real streams and a real pager.
 
-from pathlib import Path
-from unittest.mock import Mock
+No mocks (PA-306): the embed helpers take their collaborators as arguments, and
+``less`` runs in a child interpreter with a real terminal IPython shell and the system
+``less`` (which behaves like ``cat`` when stdout is not a terminal).
+"""
 
+import io
+import os
+import subprocess
+import sys
+import textwrap
+
+import pyperclip
 import pytest
+from IPython.terminal.embed import InteractiveShellEmbed
+
+from scitex_repl._embed import (
+    _ask_to_execute,
+    _read_clipboard,
+    _run_confirmed_clipboard,
+)
 
 
-@pytest.mark.parametrize("reply,expected", [(" Y ", 42), ("n", None)])
-def test_clipboard_executes_only_after_confirmation_before_interaction(
-    monkeypatch, capsys, reply, expected
-):
-    import pyperclip
-    from IPython.terminal.embed import InteractiveShellEmbed
+@pytest.mark.parametrize(
+    "reply,expected", [(" Y \n", True), ("n\n", False), ("", False)]
+)
+def test_ask_to_execute_is_true_only_for_y(reply, expected):
+    # Arrange
+    stdin, stdout = io.StringIO(reply), io.StringIO()
 
-    from scitex_repl import embed
+    # Act
+    confirmed = _ask_to_execute(stdin, stdout)
 
-    seen = []
-
-    def interact(shell, *args, **kwargs):
-        seen.append(kwargs.get("local_ns", shell.user_ns).get("clipboard_result"))
-        # This is the real callable's return contract, not a fake returned shell.
-        return None
-
-    monkeypatch.setattr(pyperclip, "paste", lambda: "clipboard_result = 6 * 7")
-    monkeypatch.setattr("builtins.input", lambda: reply)
-    monkeypatch.setattr(InteractiveShellEmbed, "__call__", interact)
-
-    result = embed()
-
-    assert result is None
-    assert seen == [expected]
-    assert "Do you want to execute it? [y/n]" in capsys.readouterr().out
+    # Assert
+    assert confirmed is expected
 
 
-def test_unavailable_clipboard_still_opens_an_empty_confirmed_shell(monkeypatch):
-    import pyperclip
-    from IPython.terminal.embed import InteractiveShellEmbed
+def test_ask_to_execute_shows_the_question_before_reading():
+    # Arrange
+    stdin, stdout = io.StringIO("y\n"), io.StringIO()
 
-    from scitex_repl import embed
+    # Act
+    _ask_to_execute(stdin, stdout)
 
-    seen = []
-
-    def unavailable():
-        raise pyperclip.PyperclipException("synthetic unavailable clipboard")
-
-    monkeypatch.setattr(pyperclip, "paste", unavailable)
-    monkeypatch.setattr("builtins.input", lambda: "y")
-    monkeypatch.setattr(
-        InteractiveShellEmbed,
-        "__call__",
-        lambda shell, **kwargs: seen.append(
-            kwargs.get("local_ns", shell.user_ns).get("clipboard_result")
-        ),
+    # Assert
+    assert (
+        stdout.getvalue()
+        == "Clipboard content loaded. Do you want to execute it? [y/n]\n"
     )
 
-    embed()
 
-    assert seen == [None]
+@pytest.mark.parametrize("confirmed,expected", [(True, 42), (False, None)])
+def test_confirmed_clipboard_runs_in_the_shell_namespace(confirmed, expected):
+    # Arrange
+    namespace = {}
+    shell = InteractiveShellEmbed(user_ns=namespace)
 
+    # Act
+    _run_confirmed_clipboard(shell, "clipboard_result = 6 * 7", confirmed)
 
-@pytest.mark.parametrize("pager_fails", [False, True])
-def test_pager_receives_exact_text_and_always_removes_its_file(
-    monkeypatch, pager_fails
-):
-    import shlex
-
-    import IPython
-
-    from scitex_repl import less
-
-    paths = []
-
-    def system(command):
-        argv = shlex.split(command)
-        assert argv[0] == "less"
-        path = Path(argv[1])
-        paths.append(path)
-        assert path.read_text() == "first line\nsecond line\n"
-        if pager_fails:
-            raise RuntimeError("synthetic pager failure")
-
-    shell = Mock(system=system)
-    monkeypatch.setattr(IPython, "get_ipython", lambda: shell)
-
-    if pager_fails:
-        with pytest.raises(RuntimeError, match="synthetic pager failure"):
-            less("first line\nsecond line\n")
-    else:
-        assert less("first line\nsecond line\n") is None
-
-    assert len(paths) == 1
-    assert not paths[0].exists()
+    # Assert
+    assert namespace.get("clipboard_result") == expected
 
 
-def test_pager_without_ipython_refuses_before_creating_tempfile(monkeypatch):
-    import tempfile
+class _UnreachableClipboard:
+    """A clipboard backend whose paste fails the way pyperclip does on a headless host."""
 
-    import IPython
+    PyperclipException = pyperclip.PyperclipException
 
-    from scitex_repl import less
+    @staticmethod
+    def paste():
+        raise pyperclip.PyperclipException("synthetic unavailable clipboard")
 
-    create = Mock(side_effect=AssertionError("must refuse before creating a file"))
-    monkeypatch.setattr(IPython, "get_ipython", lambda: None)
-    monkeypatch.setattr(tempfile, "NamedTemporaryFile", create)
 
-    with pytest.raises(RuntimeError, match="active IPython shell"):
-        less("synthetic text")
+def test_unreachable_clipboard_reads_as_empty():
+    # Arrange
+    clipboard = _UnreachableClipboard()
 
-    create.assert_not_called()
+    # Act
+    content = _read_clipboard(clipboard)
+
+    # Assert
+    assert content == ""
+
+
+def _run_less_in_child(tmp_path, with_shell):
+    """Run ``less()`` in a fresh interpreter whose temp dir is ``tmp_path / 'tmp'``."""
+    tmpdir = tmp_path / "tmp"
+    tmpdir.mkdir()
+    code = textwrap.dedent(
+        f"""
+        if {with_shell!r}:
+            from IPython.terminal.interactiveshell import TerminalInteractiveShell
+            TerminalInteractiveShell.instance()
+        from scitex_repl import less
+        try:
+            less("first line\\nsecond line\\n")
+        except RuntimeError as exc:
+            print("RuntimeError:", exc)
+        """
+    )
+    env = {**os.environ, "TMPDIR": str(tmpdir), "LESS": "", "PAGER": "less"}
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=60,
+    )
+    return proc, tmpdir
+
+
+def test_pager_shows_the_exact_text_and_removes_its_file(tmp_path):
+    # Arrange
+    with_shell = True
+
+    # Act
+    proc, tmpdir = _run_less_in_child(tmp_path, with_shell)
+
+    # Assert
+    assert (proc.stdout, sorted(tmpdir.iterdir())) == ("first line\nsecond line\n", [])
+
+
+def test_pager_without_ipython_refuses_before_creating_a_tempfile(tmp_path):
+    # Arrange
+    with_shell = False
+
+    # Act
+    proc, tmpdir = _run_less_in_child(tmp_path, with_shell)
+
+    # Assert
+    assert (proc.stdout.strip(), sorted(tmpdir.iterdir())) == (
+        "RuntimeError: less() requires an active IPython shell",
+        [],
+    )

@@ -7,6 +7,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+
+### Changed
+
+- CI: the checks (tests, import, audit, docs) run on GitHub's own machines when the organization
+  variable `CI_CHECKS_RUNS_ON` says so. Releases stay on our runners.
+
 ## [0.1.2] — 2026-10-02
 
 - Keep the PR #11 audit, import, and synthetic-clipboard diagnostic fixes.

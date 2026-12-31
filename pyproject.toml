@@ -52,6 +52,10 @@ Documentation = "https://scitex-repl.readthedocs.io"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+# The SciTeX Hub serves this documentation directly from the wheel.
+scitex_repl = ["_sphinx_html/**/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = ["--disable-warnings"]

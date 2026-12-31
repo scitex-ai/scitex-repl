@@ -9,9 +9,32 @@ import os
 import sys
 import tarfile
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import tomllib
+
+
+def validate_docs(names, read):
+    docs = {
+        name: PurePosixPath(name)
+        for name in names
+        if "_sphinx_html" in PurePosixPath(name).parts
+    }
+    index = "scitex_repl/_sphinx_html/index.html"
+    if not any(name == index or name.endswith("/" + index) for name in docs):
+        raise ValueError("artifact is missing the Sphinx documentation index")
+    for name, path in docs.items():
+        suffix = path.suffix.lower()
+        if (
+            ".doctrees" in path.parts
+            or path.name == ".buildinfo"
+            or "fonts" in path.parts
+            or suffix.startswith(".woff")
+            or suffix in {".ttf", ".eot", ".otf"}
+        ):
+            raise ValueError(f"artifact contains an excluded documentation file: {name}")
+        if any(marker in read(name) for marker in (b"/home/", b"/scratch/", b"/data/gpfs/")):
+            raise ValueError(f"documentation contains a machine path: {name}")
 
 
 def validate(directory: Path) -> dict:
@@ -27,8 +50,10 @@ def validate(directory: Path) -> dict:
     if len(wheels) != 1 or len(sdists) != 1 or len(list(directory.iterdir())) != 2:
         raise ValueError("dist must contain exactly one wheel and one sdist")
     with zipfile.ZipFile(wheels[0]) as wheel:
-        if any("_sphinx_html" in name.split("/") for name in wheel.namelist()):
-            raise ValueError("wheel contains generated Sphinx documentation")
+        validate_docs(
+            (entry.filename for entry in wheel.infolist() if not entry.is_dir()),
+            wheel.read,
+        )
         metadata_names = [
             name for name in wheel.namelist() if name.endswith(".dist-info/METADATA")
         ]
@@ -43,8 +68,10 @@ def validate(directory: Path) -> dict:
             raise ValueError("wheel is missing a public implementation module")
     with tarfile.open(sdists[0]) as sdist:
         names = sdist.getnames()
-        if any("_sphinx_html" in name.split("/") for name in names):
-            raise ValueError("sdist contains generated Sphinx documentation")
+        validate_docs(
+            (entry.name for entry in sdist.getmembers() if entry.isfile()),
+            lambda name: sdist.extractfile(name).read(),
+        )
         metadata_names = [
             name
             for name in names

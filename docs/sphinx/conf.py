@@ -6,8 +6,8 @@ import sys
 sys.path.insert(0, os.path.abspath("../../src"))
 
 project = "scitex-repl"
-copyright = "2026, Yusuke Watanabe"
-author = "Yusuke Watanabe"
+copyright = "2026, SciTeX contributors"
+author = "SciTeX contributors"
 
 try:
     from scitex_repl import __version__ as release

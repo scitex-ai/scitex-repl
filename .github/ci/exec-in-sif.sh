@@ -8,25 +8,6 @@
 # all the SIF plumbing (apptainer resolution, ~-expansion, scratch, binds) in
 # one version-controlled place.
 #
-# HOST-AGNOSTIC. This script is NOT Spartan-only: it auto-adapts to whichever
-# self-hosted runner picks the job up, keyed off what actually exists on the box.
-#
-#   * Spartan HPC — the GPFS project dir /data/gpfs/projects/punim0264 EXISTS:
-#     apptainer comes from the ~/.env-3.11 shim named by SCITEX_CI_APPTAINER,
-#     job scratch comes from RUNNER_TEMP, and punim0264 is bound into
-#     the container ($HOME/.scitex there is a symlink into it, so without the
-#     bind the symlink dangles inside the SIF).
-#
-#   * Local compute nodes (scitex-compute-01..04) — NO /data/gpfs at all:
-#     apptainer is the distro package on PATH (/usr/bin/apptainer), scratch is
-#     job-owned under RUNNER_TEMP, and the GPFS bind is OMITTED
-#     (apptainer refuses a bind whose source does not exist, and `mkdir -p` on a
-#     GPFS scratch path would hard-fail here under `set -e`).
-#
-# Each of those three decisions (interpreter, scratch, bind) is made
-# INDEPENDENTLY from a probe of this host, so a runner that matches neither
-# profile exactly still gets a coherent command line.
-#
 # Env (set by the workflow from repo Actions Variables):
 #   SCITEX_CI_APPTAINER   OPTIONAL path to an apptainer shim
 #                         (e.g. ~/.env-3.11/bin/apptainer). Honoured when it
@@ -48,10 +29,10 @@ set -euo pipefail
 INNER="${1:?inner script name required (relative to .github/ci/)}"
 shift || true
 
-# Spartan's job shell is --noprofile --norc (no Lmod), so its apptainer shim dir
+# The job shell is --noprofile --norc (no Lmod), so its apptainer shim dir
 # must be put on PATH explicitly; the shim execs the real Apptainer binary.
 # Harmless where that directory is absent — a non-existent PATH entry is simply
-# never matched — which is the case on the local compute nodes.
+# never matched — so runner-specific installation remains optional.
 if [ -n "${HOME:-}" ]; then
     export PATH="$HOME/.env-3.11/bin:$PATH"
 fi
@@ -69,8 +50,8 @@ esac
 SIF_SHA256="${SCITEX_CI_SIF_SHA256:?SCITEX_CI_SIF_SHA256 not set (repo Actions Variable)}"
 
 # Apptainer resolution, in order:
-#   1. SCITEX_CI_APPTAINER when it names an executable  (Spartan's shim)
-#   2. `apptainer` on PATH                              (local compute nodes)
+#   1. SCITEX_CI_APPTAINER when it names an executable
+#   2. `apptainer` on PATH
 # Only when NEITHER resolves is this an error — and the message names BOTH
 # attempts, because "which one did you even try" is the whole diagnosis.
 if [ -n "$APPTAINER_VAR" ] && [ -x "$APPTAINER_VAR" ]; then

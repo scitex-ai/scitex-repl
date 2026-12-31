@@ -27,6 +27,8 @@ def validate(directory: Path) -> dict:
     if len(wheels) != 1 or len(sdists) != 1 or len(list(directory.iterdir())) != 2:
         raise ValueError("dist must contain exactly one wheel and one sdist")
     with zipfile.ZipFile(wheels[0]) as wheel:
+        if any("_sphinx_html" in name.split("/") for name in wheel.namelist()):
+            raise ValueError("wheel contains generated Sphinx documentation")
         metadata_names = [
             name for name in wheel.namelist() if name.endswith(".dist-info/METADATA")
         ]
@@ -41,6 +43,8 @@ def validate(directory: Path) -> dict:
             raise ValueError("wheel is missing a public implementation module")
     with tarfile.open(sdists[0]) as sdist:
         names = sdist.getnames()
+        if any("_sphinx_html" in name.split("/") for name in names):
+            raise ValueError("sdist contains generated Sphinx documentation")
         metadata_names = [
             name
             for name in names

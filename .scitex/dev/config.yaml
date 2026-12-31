@@ -20,6 +20,10 @@ audit:
   # slash). A workflow-only PR would leave every PR waiting forever on
   # checks nothing can publish again. Convert only together with the
   # protection edit that moves those required contexts.
+  skip-rules:
+    PS-121: >-
+      This package uses Read the Docs for its API reference. Generated HTML
+      and third-party assets stay out of the Git tree and Python distributions.
   exemptions:
     PS-231:
       - path: .github/workflows/pytest-matrix-on-ubuntu-py3-11-3-12-3-13.yml

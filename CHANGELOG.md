@@ -7,6 +7,10 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-31
+
+- End-of-input at the clipboard prompt declines execution and opens IPython.
+
 ## [0.1.2] — 2026-10-02
 
 - Keep the PR #11 audit, import, and synthetic-clipboard diagnostic fixes.

@@ -7,11 +7,9 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-31
 
-### Changed
-
-- CI: the checks (tests, import, audit, docs) run on GitHub's own machines when the organization
-  variable `CI_CHECKS_RUNS_ON` says so. Releases stay on our runners.
+- End-of-input at the clipboard prompt declines execution and opens IPython.
 
 ## [0.1.2] — 2026-10-02
 

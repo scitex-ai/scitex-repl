@@ -2,3 +2,4 @@ include CHANGELOG.md
 recursive-include examples *.py
 recursive-include tests *.py
 recursive-include .github/ci *.sh *.py
+prune src/scitex_repl/_sphinx_html
